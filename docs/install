@@ -1,0 +1,154 @@
+# Entry Script for installing the proot 
+# if environment `XTCPROOT_DEBUG` is set to 1 or true, then the script will run in debug mode and print debug messages to the console.
+
+export XTCPROOT_INSTALL_START=$(date +%s)
+
+# --- Debug Setup ---
+dprint() {
+    if [ "$XTCPROOT_DEBUG" = "1" ] || [ "$XTCPROOT_DEBUG" = "true" ]; then
+        echo "[DEBUG] $1"
+    fi
+}
+
+if [ "$XTCPROOT_DEBUG" = "verbose" ]; then
+    set -x
+    export XTCPROOT_DEBUG=1
+elif [ "$XTCPROOT_DEBUG" != "1" ] && [ "$XTCPROOT_DEBUG" != "true" ]; then
+    export XTCPROOT_DEBUG=0
+    set +x
+fi
+
+# --- Downloader Detection ---
+HAS_ARIA2=$(command -v aria2c 2>/dev/null)
+HAS_WGET=$(command -v wget 2>/dev/null)
+HAS_CURL=$(command -v curl 2>/dev/null)
+
+if [ -n "$HAS_ARIA2" ]; then
+    export XTCPROOT_DOWNLOADER="$HAS_ARIA2"
+    export XTCPROOT_DOWNLOADER_ABI="aria2c"
+    # aria2c: -o <file> <url>
+    export XTCPROOT_DOWNLOADER_ARGS="-s 4 -x 4 -o"
+    dprint "Using aria2c ($HAS_ARIA2) for downloading."
+elif [ -n "$HAS_WGET" ]; then
+    export XTCPROOT_DOWNLOADER="$HAS_WGET"
+    export XTCPROOT_DOWNLOADER_ABI="wget"
+    # wget: -O <file> <url>
+    export XTCPROOT_DOWNLOADER_ARGS="-O"
+    dprint "Using wget ($HAS_WGET) for downloading."
+elif [ -n "$HAS_CURL" ]; then
+    export XTCPROOT_DOWNLOADER="$HAS_CURL"
+    export XTCPROOT_DOWNLOADER_ABI="curl"
+    # curl: -o <file> <url> (-L for redirects)
+    export XTCPROOT_DOWNLOADER_ARGS="-L -o"
+    dprint "Using curl ($HAS_CURL) for downloading."
+else
+    echo "Error: Neither curl, aria2c nor wget is installed. Please install one of them and try again."
+    exit 1
+fi
+
+# --- Helper: Download File ---
+download_file() {
+    local url="$1"
+    local output="$2"
+    
+    dprint "Downloading: $url -> $output"
+    
+    # Note: The args already contain the flag (-o/-O), so we append output then url
+    ${XTCPROOT_DOWNLOADER} ${XTCPROOT_DOWNLOADER_ARGS} "$output" "$url"
+    return $?
+}
+
+# --- Environment Detection ---
+IS_ANDROID=0
+# More robust check: look for Android specific properties or commands
+if command -v getprop >/dev/null 2>&1; then
+    IS_ANDROID=1
+elif [ -d "/system" ] && [ -d "/data" ] && [ -f "/system/bin/sh" ]; then
+    IS_ANDROID=1
+fi
+
+ADB=$(command -v adb 2>/dev/null)
+
+# --- Cleanup Trap ---
+CLEANUP_DIR=""
+cleanup() {
+    if [ -n "$CLEANUP_DIR" ] && [ -d "$CLEANUP_DIR" ]; then
+        dprint "Cleaning up temporary files..."
+        rm -rf "$CLEANUP_DIR"
+    fi
+    # If running on PC via ADB, also clean up remote file
+    if [ "$IS_ANDROID" = "0" ] && [ -n "$ADB" ]; then
+        $ADB shell "rm -f /data/local/tmp/install.sh" 2>/dev/null
+    fi
+}
+trap cleanup EXIT
+
+# --- Main Logic ---
+if [ "$IS_ANDROID" = "0" ]; then
+    # === PC Mode: Push via ADB ===
+    if [ -z "$ADB" ]; then
+        echo "Error: ADB not found. Please install Android Debug Bridge (adb) and ensure it is in your PATH."
+        echo "       Or run this script directly on an Android device."
+        exit 1
+    fi
+    
+    XTCPROOT_INSTALL_SH="$0"
+    dprint "Running on non-Android OS. Pushing script to device via ADB..."
+    
+    # Determine temp dir
+    if [ -z "$TMPDIR" ]; then
+        TMPDIR="${TEMP:-/tmp}"
+    fi
+    
+    CLEANUP_DIR="$TMPDIR/proot-xtc-install/$XTCPROOT_INSTALL_START"
+    mkdir -p "$CLEANUP_DIR"
+    
+    LOCAL_SCRIPT="$CLEANUP_DIR/install.sh"
+    cp "$XTCPROOT_INSTALL_SH" "$LOCAL_SCRIPT"
+    
+    dprint "Pushing script to /data/local/tmp/install.sh"
+    $ADB wait-for-device push "$LOCAL_SCRIPT" /data/local/tmp/install.sh
+    if [ $? -ne 0 ]; then
+        echo "Error: Failed to push script to device."
+        exit 1
+    fi
+    
+    $ADB wait-for-device shell "chmod +x /data/local/tmp/install.sh"
+    
+    dprint "Executing script on device..."
+    $ADB wait-for-device shell "/data/local/tmp/install.sh"
+    ADB_EXIT_CODE=$?
+    
+    dprint "Script finished with exit code: $ADB_EXIT_CODE"
+    exit $ADB_EXIT_CODE
+
+else
+    # === Android Mode: Download and Run ===
+    dprint "Running on Android device."
+    
+    TARGET_URL="https://raw.githubusercontent.com/Starry2233/proot-xtc/main/scripts/android_install.sh"
+    
+    if [ -z "$TMPDIR" ]; then
+        export TMPDIR="/data/local/tmp"
+    fi
+    
+    CLEANUP_DIR="$TMPDIR/proot-xtc-install/$XTCPROOT_INSTALL_START"
+    mkdir -p "$CLEANUP_DIR"
+    
+    LOCAL_SCRIPT="$CLEANUP_DIR/install.sh"
+    
+    download_file "$TARGET_URL" "$LOCAL_SCRIPT"
+    if [ $? -ne 0 ]; then
+        echo "Error: Failed to download installation script."
+        exit 1
+    fi
+    
+    chmod +x "$LOCAL_SCRIPT"
+    
+    dprint "Executing downloaded script..."
+    sh "$LOCAL_SCRIPT"
+    SH_EXIT_CODE=$?
+    
+    dprint "Script finished with exit code: $SH_EXIT_CODE"
+    exit $SH_EXIT_CODE
+fi
