@@ -1,0 +1,30 @@
+{
+  "name": "proot-xtc",
+  "version": "1.0.0",
+  "description": "",
+  "homepage": "https://github.com/Starry2233/proot-xtc#readme",
+  "bugs": {
+    "url": "https://github.com/Starry2233/proot-xtc/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Starry2233/proot-xtc.git"
+  },
+  "license": "GPL-3.0",
+  "author": "Starry2233",
+  "type": "commonjs",
+  "main": "docs/index.js",
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "docs:dev": "npm run dev --workspace=docs",
+    "docs:build": "npm run build --workspace=docs",
+    "docs:serve": "npm run serve --workspace=docs"
+  },
+  "private": true,
+  "workspaces": [
+    "docs"
+  ]
+}
