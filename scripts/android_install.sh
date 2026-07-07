@@ -197,6 +197,10 @@ next() {
     return 0 
 }
 
+if [ "$XTCPROOT_DEBUG" = "verbose" ]; then
+    set -x
+fi
+
 HAS_ARIA2=$(command -v aria2c 2>/dev/null)
 HAS_WGET=$(command -v wget 2>/dev/null)
 HAS_CURL=$(command -v curl 2>/dev/null)
