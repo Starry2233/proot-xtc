@@ -1,4 +1,4 @@
-#!/system/bin/sh
+#!/system/bin/env sh
 pass() { :; } # pass() is a no-op function that does nothing. It is used as a placeholder for future code or to indicate that a certain block of code should be skipped. sign: pass() -> void
 dprint() { # dprint(string msg) -> void
     if [ "$XTCPROOT_DEBUG" = "1" ] || [ "$XTCPROOT_DEBUG" = "true" ]; then
